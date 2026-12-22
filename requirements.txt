@@ -3,5 +3,6 @@ pandas>=1.5
 opencv-python>=4.5.5   # SIFT is in the main package since 4.4
 tqdm>=4.64
 matplotlib>=3.6        # figures for the report
+flask>=3.0             # web demo (src.webapp)
 torch>=2.0             # only needed for resnet-gap / resnet-gem / dinov2
 torchvision>=0.15

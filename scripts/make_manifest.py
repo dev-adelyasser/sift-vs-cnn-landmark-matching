@@ -38,7 +38,8 @@ def collect(root: Path, subdirs, label_from, regex, distractor=False):
         for p in sorted(base.rglob("*")):
             if p.suffix.lower() not in EXTS:
                 continue
-            label = f"distractor::{sub}::{p.stem}" if distractor else label_for(p, base, label_from, regex)
+            rel = p.relative_to(root).with_suffix("").as_posix()
+            label = f"distractor::{rel}" if distractor else label_for(p, base, label_from, regex)
             if label is None:
                 print(f"skipped (no label): {p}", file=sys.stderr)
                 continue
@@ -61,6 +62,13 @@ def main():
     refs = pd.concat([collect(root, a.refs, a.label_from, regex),
                       collect(root, a.distractors, a.label_from, regex, distractor=True)], ignore_index=True)
     queries = collect(root, a.queries, a.label_from, regex)
+    old = root / "queries.csv"
+    if old.exists():                            # keep condition tags that were added by hand
+        prev = pd.read_csv(old, dtype=str)
+        tags = [c for c in prev.columns if c not in ("path", "label")]
+        if tags:
+            queries = queries.merge(prev[["path"] + tags].drop_duplicates("path"), on="path", how="left")
+            print(f"kept the columns {tags} of the existing queries.csv")
     refs.to_csv(root / "references.csv", index=False)
     queries.to_csv(root / "queries.csv", index=False)
 

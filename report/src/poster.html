@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Poster: SIFT vs. CNN</title><link rel="stylesheet" href="style.css">
+<style>
+@page{size:841mm 1189mm;margin:0}
+html{font-size:21pt;line-height:1.4}
+.p{width:841mm;height:1189mm;padding:28mm 26mm;overflow:hidden;display:flex;flex-direction:column}
+header{border-bottom:5mm solid #257de0;padding-bottom:8mm;margin-bottom:8mm}
+h1{font-size:74pt;margin:0 0 4mm}.by{font-size:26pt;margin:0}
+h2{font-size:34pt;margin:0 0 4mm;border-bottom:1.5pt solid #ccd3dc;padding-bottom:2mm}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16mm}
+section{margin-bottom:9mm}figure{margin:3mm 0}figcaption{font-size:17pt}
+table{font-size:19pt}caption{font-size:19pt}ul{padding-left:30pt}
+.take{background:#eef4fd;border-left:4mm solid #257de0;padding:6mm 10mm;font-size:30pt;line-height:1.35}
+</style></head><body><div class="p">
+<header><h1>SIFT vs. CNN: when does geometry beat learning?</h1>
+<p class="by">Landmark and object recognition from one phone photo · CSE 429, Fall 2026 · Adel Yasser (120230219) · [other team members]</p></header>
+<figure><img src="../figures/teaser_gldv2_test.png"></figure>
+<div class="cols">
+<div>
+<section><h2>Problem</h2><p>One query photo, a database with a few labelled photos per place. Return the right label, or "unknown". Which works better: matching keypoints and checking geometry, or comparing one learned vector per image?</p></section>
+<section><h2>Approach</h2><ul>
+<li><b>Classical:</b> SIFT / ORB → ratio test → one match per query keypoint → RANSAC (USAC). Score = inliers.</li>
+<li><b>Learned:</b> ImageNet ResNet-50 → average or GeM pooling → unit vector → cosine similarity.</li>
+<li><b>Hybrid:</b> CNN top-10, re-ranked by SIFT + RANSAC.</li>
+<li>Every parameter was chosen on 20 landmarks that are not in the test set.</li></ul></section>
+<section><h2>Real landmarks (350 queries)</h2><figure><img src="../figures/e1_main.png"></figure></section>
+<section><h2>Saying "unknown"</h2><figure style="width:88%"><img src="../figures/e5_rejection.png"></figure></section>
+</div>
+<div>
+<section><h2>One condition at a time</h2><p>Real photos rendered as flat posters seen by a virtual camera (simulated conditions, 60 queries per point).</p>
+<figure><img src="../figures/e2_robustness.png"></figure></section>
+<section><h2>Cost as the database grows</h2><figure><img src="../figures/e4_scaling.png"></figure></section>
+<section><h2>Success and failure</h2><figure><img src="../figures/gallery_gldv2_test.png"></figure></section>
+<section class="take"><b>Take-away.</b> Flat textured objects: SIFT + RANSAC. 3D landmarks and large databases: retrieve with a CNN. Best of both: verify the CNN's top results geometrically, and give it a long enough shortlist.</section>
+<p style="font-size:16pt;color:#666">Lowe, IJCV 2004 · Fischler &amp; Bolles, CACM 1981 · He et al., CVPR 2016 · Radenović et al., TPAMI 2018 · Weyand et al., CVPR 2020. Images: GLDv2, CC BY.</p>
+</div></div></div></body></html>

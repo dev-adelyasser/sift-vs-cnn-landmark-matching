@@ -9,7 +9,7 @@ Given one phone photo of a landmark or a book cover, which item in a reference d
 
 We measure accuracy, robustness (viewpoint, scale, rotation, lighting, occlusion), cost (query time, index size) and how well each method rejects items that are *not* in the database.
 
-> **Status: work in progress.** Both pipelines, the baselines and the evaluation harness are implemented. The classical code and the harness are tested on synthetic images. The embedding code has not been run yet, and the datasets, experiments and report are still to do (see the [roadmap](#roadmap)).
+**Summary (1 page):** [`report/summary.pdf`](report/summary.pdf) · **Live demo:** `python run_demo.py` ([guide](docs/DEMO.md)) · **Report:** [`report/report.pdf`](report/report.pdf) · **Poster:** [`report/poster.pdf`](report/poster.pdf) · **Slides:** [`report/slides.pptx`](report/slides.pptx) · **Video:** [`report/video.mp4`](report/video.mp4) · **Starter audit:** [`docs/AUDIT.md`](docs/AUDIT.md)
 
 ## Pipeline
 
@@ -25,17 +25,27 @@ reference labels ranked by their best-scoring image -> top-1 = prediction, low t
 
 ```
 src/
-  data.py         manifests (references.csv / queries.csv) and image loading
-  classical.py    SIFT / ORB + ratio test + RANSAC, overlay and match drawing
-  embeddings.py   ResNet GAP / GeM and DINOv2 global descriptors (needs torch)
-  baselines.py    random ranking, HSV colour histogram
-  metrics.py      recall@k, MRR, AUROC (known vs unknown), pessimistic ties
-  run_eval.py     evaluate one method on one dataset -> results/
-  demo.py         photo in -> best match, keypoint matches and homography overlay out
-scripts/make_manifest.py   build the CSV manifests from image folders
-tests/test_synthetic.py    smoke tests on synthetic images
-data/README.md             where to get each dataset and how to lay it out
-report/                    the PDF report goes here
+  data.py          manifests (references.csv / queries.csv) and image loading
+  classical.py     SIFT / ORB + ratio test + one-to-one filter + RANSAC / USAC
+  embeddings.py    ResNet GAP / GeM and DINOv2 global descriptors (needs torch)
+  baselines.py     random ranking, HSV colour histogram
+  metrics.py       recall@k, MRR, AUROC (known vs unknown), pessimistic ties
+  run_eval.py      evaluate one method (including `hybrid`) on one dataset -> results/
+  revisitop.py     official ROxford / RParis mAP protocols
+  demo.py          command line: photo in -> best match, matches and overlay out
+  webapp.py        browser demo: upload or webcam, all methods side by side
+scripts/
+  prepare_gldv2.py, make_controlled.py    build the datasets used in the report
+  prepare_smvs.py, prepare_revisitop.py   manifests for SMVS and ROxford / RParis
+  make_manifest.py                        manifests for your own photo folders
+  run_experiments.py                      E1-E6
+  make_figures.py                         tables, charts, teaser, galleries
+demo_data/         small database and sample photos for the live demo
+report/            summary.pdf, report.pdf, poster.pdf, slides.pptx, video.mp4 and their sources and build scripts
+run_demo.py        one-command live demo (docs/DEMO.md)
+results/           metrics.json and per_query.csv of every run, summary tables in results/tables
+configs/           the parameter values selected on the development set
+tests/             smoke tests on synthetic images
 ```
 
 ## Setup
@@ -48,24 +58,40 @@ python tests/test_synthetic.py                          # no data needed
 
 PyTorch is only needed for `resnet-gap`, `resnet-gem` and `dinov2`; the classical methods and the baselines run without it.
 
-## Quick start
+## Reproduce the report
 
-Run everything from the repository root. Data layout and downloads: [`data/README.md`](data/README.md).
+Run everything from the repository root (Python 3.10+). Download the ImageNet weights first ([`weights/README.md`](weights/README.md)).
 
 ```bash
-# 1. build the manifests (one folder per landmark / book under references/ and queries/)
-python scripts/make_manifest.py --root data/own_landmarks
+python scripts/prepare_gldv2.py --work data/gldv2_raw --out data --shards 16   # ~17 GB download
+python scripts/make_controlled.py --source data/gldv2_scale --out data/controlled
+python scripts/run_experiments.py e3 select hybrid     # parameters, development set only
+python scripts/run_experiments.py e1 e2                # main comparison and robustness (--force to repeat)
+python scripts/run_experiments.py e4                   # scaling (close other programs: it measures time)
+python scripts/make_figures.py
+python report/build_report.py                          # needs Chrome or Chromium
+python report/build_slides.py --video                  # video needs LibreOffice, poppler and ffmpeg
+```
 
-# 2. evaluate a method
-python -m src.run_eval --dataset data/own_landmarks --method sift
-python -m src.run_eval --dataset data/own_landmarks --method orb
-python -m src.run_eval --dataset data/own_landmarks --method resnet-gem --device cuda
-python -m src.run_eval --dataset data/own_landmarks --method dinov2 --device cuda
-python -m src.run_eval --dataset data/own_landmarks --method hsv       # baseline
-python -m src.run_eval --dataset data/own_landmarks --method random    # baseline
+The full batch took a few hours on 4 CPU cores without a GPU.
 
-# 3. try one photo (classical pipeline): writes demo_out/matches.jpg and demo_out/overlay.jpg
-python -m src.demo --dataset data/own_landmarks --query some_photo.jpg
+## Demo
+
+The quickest way is `python run_demo.py` (SIFT only, no download) or `python run_demo.py --cnn` (SIFT, CNN and hybrid side by side). Both use the 150-image database and sample photos in [`demo_data/`](demo_data/README.md); [`docs/DEMO.md`](docs/DEMO.md) is a short script for presenting it. The same by hand:
+
+```bash
+python -m src.webapp --dataset demo_data --max-side 800 --unique --ransac-thresh 12
+# then open http://127.0.0.1:5000 and upload a file from demo_data/sample_queries/
+```
+
+With the full test set and the network:
+
+```bash
+python -m src.webapp --dataset data/gldv2_test --embedder resnet-gem --weights weights/resnet50_a1_0.pth \
+    --image-size 768 --max-side 800 --unique --ransac-thresh 12 --shortlist 10 --min-inliers 12 --min-cosine 0.76
+# open http://127.0.0.1:5000 ; drop --embedder ... for the SIFT-only demo (no torch needed)
+
+python -m src.demo --dataset data/gldv2_test --query some_photo.jpg      # command line, writes demo_out/
 ```
 
 Useful options of `run_eval`:
@@ -73,12 +99,14 @@ Useful options of `run_eval`:
 | Option | Meaning |
 | --- | --- |
 | `--ratio`, `--ransac-thresh`, `--nfeatures`, `--max-side` | SIFT / ORB parameters (Lowe ratio, RANSAC inlier threshold in px, keypoints per image, image size) |
+| `--unique`, `--solver`, `--count-baseline` | one match per query keypoint; `usac` (default) or classic `ransac`; also write the no-RANSAC baseline |
+| `--method hybrid --shortlist K --min-inliers M` | embedding top K re-ranked by SIFT + RANSAC |
 | `--model fundamental` | RANSAC on the fundamental matrix instead of a homography (3D landmarks; use the default for planar book covers) |
 | `--image-size`, `--scales` | network input size and multi-scale descriptors |
 | `--weights ckpt.pth [--whiten]` | fine-tuned GeM network, e.g. a checkpoint from [cnnimageretrieval-pytorch](https://github.com/filipradenovic/cnnimageretrieval-pytorch); check the missing / unexpected keys it prints |
 | `--n-refs N` | database size for the scaling experiment (all true matches are kept, the rest are distractors) |
 | `--max-queries N` | random subset of the queries for quick tests |
-| `--backend flann` | approximate FLANN matcher for SIFT (exact brute force is the default; FLANN was no faster in a quick test) |
+| `--backend flann` | approximate FLANN matcher for SIFT (`blas`, the default, and `bf` are exact and give the same matches; `flann` is approximate) |
 
 Tune parameters on a separate development manifest, never on the test queries.
 
@@ -93,49 +121,44 @@ Tune parameters on a separate development manifest, never on the test queries.
 
 Conventions: a label scores as its best-matching reference image; ties with the true label count against the method (an all-zero score matrix cannot look good); a query whose label is not in `references.csv` is "unknown" and is used for the rejection AUROC, not for top-1.
 
-**Runtime:** exact SIFT matching took about 30 ms per query-reference pair (1-2k keypoints) on the machine this was developed on. ROxford5k (70 queries x ~5k images) is therefore roughly 350k pairs, about 3 hours. Use `--nfeatures 1000`, `--max-queries`, or a CNN shortlist before SIFT re-ranking to cut it. Features and embeddings are cached in `.cache/` (delete it if you change images).
+Features and embeddings are cached in `.cache/`.
 
 ## Results
 
-To be filled in after the experiments.
+Landmark test (GLDv2 subset, 350 known and 150 unknown queries), one CPU thread:
 
-| Method | SMVS books top-1 | Own landmarks top-1 | ROxford mAP (M / H) | RParis mAP (M / H) | ms / query | MB / 1k refs |
-| --- | --- | --- | --- | --- | --- | --- |
-| Random | | | | | | |
-| HSV histogram | | | | | | |
-| SIFT + RANSAC | | | | | | |
-| ORB + RANSAC | | | | | | |
-| ResNet-50 (GAP) | | | | | | |
-| ResNet-50 (GeM, fine-tuned) | | | | | | |
-| DINOv2 | | | | | | |
+| Method | Top-1 (%) | Recall@5 (%) | AUROC known vs. unknown | ms / query* | MB / 1k refs |
+| --- | --- | --- | --- | --- | --- |
+| SIFT + RANSAC | 24.6 | 35.4 | 0.63 | 2,122 | 245.6 |
+| ORB + RANSAC | 14.9 | 24.0 | 0.57 | 3,407 | 76.8 |
+| ResNet-50 GAP | 39.7 | 66.6 | 0.64 | 224 | 8.2 |
+| ResNet-50 GeM | 46.6 | 74.3 | 0.71 | 886 | 8.2 |
+| Hybrid | 47.7 | 74.3 | 0.73 | 1,251 | 253.8 |
+| SIFT matches, no RANSAC | 16.6 | 28.6 | 0.60 |  |  |
+| ORB matches, no RANSAC | 12.9 | 24.6 | 0.54 |  |  |
+| HSV histogram | 13.1 | 33.7 | 0.61 | 5 | 2.0 |
+| Random | 2.3 | 7.7 | 0.52 |  |  |
 
-## Report
+\* measured with four runs in parallel; clean latency against database size is experiment E4 in the report.
 
-The report (PDF) goes in [`report/`](report/).
+On the controlled set (flat posters, simulated rotation, tilt, scale, darkness, blur, occlusion) SIFT + RANSAC is far more robust than the ImageNet network, except in near darkness. Charts and analysis: [`report/report.pdf`](report/report.pdf); raw tables: [`results/tables/`](results/tables).
 
-## Roadmap
+## Scope
 
-- [x] SIFT / ORB + ratio test + RANSAC pipeline (homography and fundamental matrix), overlay drawing
-- [x] ResNet-50 GAP / GeM and DINOv2 embeddings (not yet run on real data)
-- [x] Random and HSV-histogram baselines
-- [x] Evaluation harness: top-1 / recall@5 / MRR, unknown-rejection AUROC, per-condition breakdown, latency, index size
-- [x] Command-line demo with homography overlay
-- [ ] Download the datasets and build the manifests (SMVS books + CD/DVD distractors, ROxford5k / RParis6k, GLDv2 subset)
-- [ ] Collect and tag the own landmark photos
-- [ ] Run the embedding methods on real data; load the fine-tuned GeM weights
-- [ ] Tune parameters on a development split (E3)
-- [ ] Main comparison (E1), robustness by condition (E2), scaling with database size (E4), unknown rejection (E5)
-- [ ] Official ROxford / RParis mAP evaluation
-- [ ] Hybrid re-ranking: CNN shortlist, then SIFT + RANSAC (E6, stretch)
-- [ ] Figures: result tables, per-condition charts, success / failure galleries
-- [ ] Live demo and 2-minute video
-- [ ] Report PDF, poster and slides
+The results do not cover SMVS book covers, ROxford / RParis, own photos, DINOv2 or a fine-tuned GeM network. The repository contains code for them, and no numbers are reported:
+
+- SMVS book covers and CD / DVD distractors: `scripts/prepare_smvs.py` (file naming unverified).
+- ROxford5k / RParis6k: `scripts/prepare_revisitop.py`, `src/revisitop.py` (mAP protocol tested on toy rankings; unverified on the real benchmark).
+- DINOv2: `--method dinov2`, or `USE_DINOV2=1 python scripts/run_experiments.py e3 select hybrid e1 e2` (results unverified).
+- Fine-tuned GeM: `--weights <checkpoint>`, see [`weights/README.md`](weights/README.md) (results unverified).
+- Own landmark photos: [`data/own_landmarks/`](data/own_landmarks/README.md).
 
 ## Team
 
 | Name | Contribution |
 | --- | --- |
-| | |
+| Adel Yasser (120230219) | [to fill in] |
+| [team member] | [to fill in] |
 
 ## References
 

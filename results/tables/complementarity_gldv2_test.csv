@@ -1,0 +1,5 @@
+outcome,n,share
+Both correct,59,0.16857142857142857
+Only SIFT correct,27,0.07714285714285714
+Only ResNet-50 GeM correct,104,0.29714285714285715
+Both wrong,160,0.45714285714285713

@@ -28,18 +28,44 @@ python scripts/make_manifest.py --root data/smvs --refs book_refs --queries book
     --label-regex "^(\d+)" --distractors cd_refs dvd_refs
 ```
 
-Keep ~20% of the queries in a separate development manifest (for example `data/own_landmarks_dev/`) and tune parameters only there.
+Keep ~20% of the landmarks in a separate development manifest (for example `data/own_landmarks_dev/`) and tune parameters only there. Running `make_manifest.py` again keeps the tag columns you added to `queries.csv`.
 
 ## Datasets
 
 **SMVS, book covers (plus CD / DVD covers as distractors).** Phone photos of book covers (several camera models) against clean catalogue images.
 Original page: <https://web.cs.wpi.edu/~claypool/mmsys-dataset/2011/stanford/index.html>, also in the Stanford Digital Repository: <http://purl.stanford.edu/rb470rw0983>. Papers that use the book set describe 101 titles with about four phone queries each.
-The folder and file names inside the download were not checked when this repo was written. Look at them first, then choose `--label-regex` (or `--label-from`) so that a title's reference image and its queries get the same label, and pass the CD / DVD reference folders to `--distractors`.
+Unpack it into `data/smvs_raw/` and run
+
+```bash
+python scripts/prepare_smvs.py --smvs data/smvs_raw --out data
+```
+
+which writes `smvs_books/` (test, with CD / DVD distractors, unknown queries and a `phone` tag) and `smvs_books_dev/` (20% of the titles). It assumes that a title has the same number in every folder (`Reference/012.jpg`, `Canon/012.jpg`) and stops when the files do not look like that.
 
 **ROxford5k / RParis6k (Revisited Oxford and Paris).** <https://cmp.felk.cvut.cz/revisitop>: images, ground truth (`gnd_roxford5k.pkl`, `gnd_rparis6k.pkl`) and the official evaluation code (Medium and Hard protocols, 70 queries each).
-The ground truth is a list of positive images per query, not a label, so the label metrics of this repo do not apply. Instead: give every database image its own label in `references.csv`, list the queries with their crop boxes (`x1,y1,x2,y2`) in `queries.csv`, run any method, and evaluate `scores.npy` with the official code, using `ranks = np.argsort(-scores, axis=1).T` (database images x queries).
+The ground truth is a list of positive images per query, not a label, so the label metrics of this repo do not apply. Instead: give every database image its own label in `references.csv`, list the queries with their crop boxes (`x1,y1,x2,y2`) in `queries.csv`, run any method, and evaluate `scores.npy`. In practice:
 
-**GLDv2 subset.** <https://github.com/cvdfoundation/google-landmark>: the annotations are CC BY 4.0. Pick about 50 landmarks with about 20 images each from the annotation CSVs, download only those images, and put them in one folder per landmark. Split each landmark into references and queries.
+```bash
+python scripts/prepare_revisitop.py --root data/roxford5k --gnd gnd_roxford5k.pkl --images jpg
+python -m src.run_eval --dataset data/roxford5k --method resnet-gem --weights weights/resnet50_a1_0.pth
+python -m src.revisitop --gnd data/roxford5k/gnd_roxford5k.pkl --scores results/roxford5k/<run>/scores.npy
+```
+
+`src/revisitop.py` implements the official Easy / Medium / Hard protocols (mAP, mP@10).
+
+**GLDv2 subset.** <https://github.com/cvdfoundation/google-landmark>: the annotations are CC BY 4.0. One command builds the three sets used in the report (downloads about 17 GB, keeps about 1 GB):
+
+```bash
+python scripts/prepare_gldv2.py --work data/gldv2_raw --out data --shards 16
+python scripts/make_controlled.py --source data/gldv2_scale --out data/controlled
+```
+
+- `gldv2_test/`: 50 landmarks, 150 references, 350 queries of known landmarks and 150 of unknown ones
+- `gldv2_dev/`: 20 other landmarks, for parameter tuning only
+- `gldv2_scale/`: the test references plus distractors, 5,000 images in total
+- `controlled/`: 60 photos rendered into scenes with one simulated condition at a time (rotation, tilt, scale, brightness, blur, occlusion)
+
+The images are CC BY; `attribution.csv` in each folder names author and license.
 
 ## Own landmark photos (`data/own_landmarks/`)
 

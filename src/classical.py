@@ -16,7 +16,7 @@ import numpy as np
 
 from .data import load_image
 
-MIN_MATCHES = {"homography": 4, "fundamental": 8}
+MIN_MATCHES = {"homography": 4, "fundamental": 8, "none": 1}
 DESC_DIM = {"sift": 128, "orb": 32}
 
 
@@ -76,7 +76,9 @@ def extract_cached(path, kind, nfeatures, max_side, bbox=None, cache_dir=None):
     dt = time.perf_counter() - t0
     if f is not None:
         f.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(f, xy=feats.xy, desc=feats.desc, shape=np.array(feats.shape))
+        tmp = f.with_name(f"{os.getpid()}_{f.name}")      # rename at the end: parallel runs share this cache
+        np.savez(tmp, xy=feats.xy, desc=feats.desc, shape=np.array(feats.shape))
+        os.replace(tmp, f)
     return feats, dt, False
 
 
@@ -85,16 +87,19 @@ class QueryMatcher:
     """Matches many reference images against ONE query; the query descriptors are indexed once.
 
     SIFT uses L2 distance (exact brute force by default, approximate FLANN kd-trees with
-    backend="flann"), ORB uses Hamming distance with brute force. Matches go reference -> query.
+    backend="flann", exact matrix product with backend="blas"), ORB uses Hamming distance (bf or blas). Matches go reference -> query.
     """
 
     def __init__(self, q: Features, kind: str = "sift", backend: str = "bf"):
         self.kind = kind
         self.ok = len(q) >= 2
-        self._m = self._dq = None
+        self._m = self._dq = self._buf = None
         if not self.ok:
             return
-        if kind == "orb":
+        if backend == "blas":
+            self._dq = self._vectors(q).T
+            self._nq = (self._dq ** 2).sum(axis=0)
+        elif kind == "orb":
             self._m, self._dq = cv2.BFMatcher(cv2.NORM_HAMMING), q.desc
         elif backend == "flann":
             self._m = cv2.FlannBasedMatcher(dict(algorithm=1, trees=4), dict(checks=64))
@@ -103,37 +108,84 @@ class QueryMatcher:
         else:
             self._m, self._dq = cv2.BFMatcher(cv2.NORM_L2), q.desc.astype(np.float32)
 
-    def match(self, r: Features, ratio: float = 0.8):
+    def match(self, r: Features, ratio: float = 0.8, unique: bool = False):
         """Lowe ratio-test matches. Returns index arrays (into r, into q)."""
         empty = np.empty(0, dtype=np.int64)
         if not self.ok or len(r) < 2:
             return empty, empty
+        if self._m is None:
+            return self._match_blas(r, ratio, unique)
         dr = r.desc if self.kind == "orb" else r.desc.astype(np.float32)
         knn = self._m.knnMatch(dr, k=2) if self._dq is None else self._m.knnMatch(dr, self._dq, k=2)
-        ir, iq = [], []
+        ir, iq, dist = [], [], []
         for pair in knn:
             if len(pair) == 2 and pair[0].distance < ratio * pair[1].distance:
                 ir.append(pair[0].queryIdx)
                 iq.append(pair[0].trainIdx)
-        return np.asarray(ir, dtype=np.int64), np.asarray(iq, dtype=np.int64)
+                dist.append(pair[0].distance)
+        ir, iq = np.asarray(ir, dtype=np.int64), np.asarray(iq, dtype=np.int64)
+        return one_to_one(ir, iq, np.asarray(dist)) if unique and len(ir) else (ir, iq)
+
+
+    def _vectors(self, f: Features):
+        """Float descriptors whose squared L2 distance is the wanted one (ORB bits as +-1: 4 x Hamming)."""
+        return np.unpackbits(f.desc, axis=1).astype(np.float32) * 2 - 1 if self.kind == "orb" else f.desc.astype(np.float32)
+
+    def _match_blas(self, r: Features, ratio, unique):
+        """Exact L2 matching as one matrix product: |r - q|^2 = |r|^2 + |q|^2 - 2 r.q (same result, faster)."""
+        dr = self._vectors(r)
+        n, block = len(dr), 256
+        j, first, second = np.empty(n, np.int64), np.empty(n, np.float32), np.empty(n, np.float32)
+        if self._buf is None:
+            self._buf = np.empty((block, self._dq.shape[1]), np.float32)
+        for s in range(0, n, block):                        # small blocks stay in the CPU cache
+            part = dr[s: s + block]
+            d2 = np.matmul(part, self._dq, out=self._buf[: len(part)])
+            d2 *= -2.0                                      # |r|^2 is constant per row, added below
+            d2 += self._nq
+            rows, k = np.arange(len(part)), d2.argmin(axis=1)
+            j[s: s + block], first[s: s + block] = k, d2[rows, k]
+            d2[rows, k] = np.inf
+            second[s: s + block] = d2.min(axis=1)
+        norm = (dr ** 2).sum(axis=1)
+        first, second = np.maximum(first + norm, 0), np.maximum(second + norm, 0)
+        ir = np.flatnonzero(first < (ratio if self.kind == "orb" else ratio * ratio) * second)
+        iq = j[ir]
+        return one_to_one(ir, iq, first[ir]) if unique and len(ir) else (ir, iq)
+
+
+def one_to_one(ir, iq, dist):
+    """Keep only the closest reference keypoint per query keypoint.
+
+    Reference -> query matching is many-to-one, and a homography that squeezes the reference onto one
+    repeated query point collects all of those matches as "inliers".
+    """
+    order = np.argsort(dist, kind="stable")
+    _, first = np.unique(iq[order], return_index=True)
+    keep = np.sort(order[first])
+    return ir[keep], iq[keep]
 
 
 def verify(r: Features, q: Features, ir, iq, model="homography", thresh=4.0,
-           confidence=0.995, max_iters=2000) -> MatchResult:
+           confidence=0.995, max_iters=2000, solver="ransac") -> MatchResult:
     """Geometric verification of ratio-test matches with RANSAC.
 
     homography   planar objects (book covers, facades)       -> H maps reference to query
     fundamental  general 3D scenes (landmarks, wide baselines)
-    thresh is the inlier threshold in pixels.
+    none         no verification: the score is the number of ratio-test matches (baseline)
+    thresh is the inlier threshold in pixels. solver "ransac" is OpenCV's classic loop; "usac" is its newer
+    framework (SPRT early rejection of bad models, local optimisation), about 100x faster on unrelated images.
     """
     n = len(ir)
     if n < MIN_MATCHES[model]:
         return MatchResult(0, n)
+    if model == "none":
+        return MatchResult(n, n, None, ir, iq)
     src, dst = r.xy[ir], q.xy[iq]
     if model == "homography":
-        M, mask = cv2.findHomography(src, dst, cv2.RANSAC, thresh, maxIters=max_iters, confidence=confidence)
+        M, mask = cv2.findHomography(src, dst, cv2.USAC_DEFAULT if solver == "usac" else cv2.RANSAC, thresh, maxIters=max_iters, confidence=confidence)
     elif model == "fundamental":
-        M, mask = cv2.findFundamentalMat(src, dst, method=cv2.FM_RANSAC, ransacReprojThreshold=thresh,
+        M, mask = cv2.findFundamentalMat(src, dst, method=cv2.USAC_DEFAULT if solver == "usac" else cv2.FM_RANSAC, ransacReprojThreshold=thresh,
                                          confidence=confidence, maxIters=max_iters)
     else:
         raise ValueError(f"unknown model: {model}")
@@ -144,13 +196,13 @@ def verify(r: Features, q: Features, ir, iq, model="homography", thresh=4.0,
 
 
 def score_query(q: Features, refs: list, kind="sift", ratio=0.8, model="homography",
-                thresh=4.0, backend="bf") -> np.ndarray:
+                thresh=4.0, backend="bf", unique=False, solver="ransac") -> np.ndarray:
     """RANSAC-inlier score of the query against every reference (ties broken by #ratio-test matches)."""
     qm = QueryMatcher(q, kind, backend)
     out = np.zeros(len(refs), dtype=np.float64)
     for i, r in enumerate(refs):
-        ir, iq = qm.match(r, ratio)
-        res = verify(r, q, ir, iq, model, thresh)
+        ir, iq = qm.match(r, ratio, unique)
+        res = verify(r, q, ir, iq, model, thresh, solver=solver)
         out[i] = res.inliers + 1e-6 * res.n_good
     return out
 

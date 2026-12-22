@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SIFT vs. CNN: Landmark and Book-Cover Matching</title><link rel="stylesheet" href="style.css"></head><body>
+<h1>SIFT vs. CNN: when does geometry beat learning in photo matching?</h1>
+<p class="by">CSE 429: Computer Vision and Pattern Recognition, final project, Fall 2026 · Instructor: Dr. Ahmed Gomaa<br>Adel Yasser (120230219) · [add the other team members]</p>
+<div class="abstract"><p><b>Abstract.</b> Recognizing a specific place or object from one phone photo can be done by matching local keypoints and checking their geometry, or by comparing one learned vector per image. We compare SIFT / ORB + RANSAC with ResNet-50 descriptors, and a hybrid of the two, under one protocol with all parameters fixed on separate development data. On 350 queries of 50 landmarks the network with GeM pooling is right {{v:Landmarks|ResNet-50 GeM|top1}}% of the time and SIFT {{v:Landmarks|SIFT + RANSAC|top1}}%; on flat objects under controlled rotation, scale and occlusion the order reverses sharply, and neither wins everywhere.</p></div>
+<figure><img src="../figures/teaser_gldv2_test.png"><figcaption><b>Figure 1. One photo, two ways to recognize it.</b> Top: SIFT keypoints matched to a reference photo; the homography found by RANSAC projects the reference outline into the query, which both identifies and localizes the object. Bottom: the five nearest references by cosine similarity of one CNN vector per image. This is an example we chose to illustrate the idea; Figure 7 shows randomly drawn successes and failures. Note that the matched reference was taken in daylight during a concert and the query at dusk.</figcaption></figure>
+
+<h2>1. Introduction</h2>
+<p>Pointing a phone at a building or a book and asking "what is this?" is an instance-recognition problem: the answer is one specific object and not a category such as "church" or "book". It is used in tourist guides, library and shop search, photo organization and visual localization. The database holds a few labelled photos per item; the query differs from them in viewpoint, distance, light and clutter.</p>
+<p>There are two established families of solutions [1]. <b>Classical matching</b> detects local keypoints (SIFT [3], ORB [4]), matches their descriptors and checks with RANSAC [5] whether the matches agree on one geometric transformation. <b>Learned retrieval</b> passes the image through a deep network [6, 7, 8, 9] and compares one global vector per image. The first can explain its answer and needs no training; the second is compact and fast, and tolerates changes that break local matches.</p>
+<p>Published comparisons mostly use large benchmarks and tuned systems. We ask a practical question with one protocol, one machine and off-the-shelf parts: <b>under which conditions does each family win, what does it cost, and does combining them help?</b> Our contributions are a common evaluation harness, a controlled robustness test that changes one viewing condition at a time, two fixes that make the classical pipeline both more accurate and much faster, and a browser demo that shows all methods side by side.</p>
+
+<h2>2. Approach</h2>
+<p>Input: a query photo and a set of labelled reference photos. Output: the five best labels with scores, "unknown" when the best score is below a threshold, and for the classical pipeline the matches and the projected outline. A label scores as its best reference image. Ties count against the method, so a method that returns zero everywhere scores zero.</p>
+<h3>2.1 Classical pipeline</h3>
+<ol>
+<li><b>Features.</b> OpenCV SIFT (128 numbers per keypoint) or ORB (256 bits), at most 2,000 keypoints per image.</li>
+<li><b>Matching.</b> For each reference keypoint we find the two nearest query keypoints (Euclidean distance for SIFT, Hamming for ORB) and keep the match only if the nearest is clearly closer than the second: d<sub>1</sub> &lt; 0.8 · d<sub>2</sub> (Lowe's ratio test).</li>
+<li><b>One-to-one filter.</b> If several reference keypoints chose the same query keypoint, only the closest pair survives (Section 2.4).</li>
+<li><b>Verification.</b> RANSAC fits a homography (planar objects and facades) or a fundamental matrix (general 3D scenes). The score of a pair is the number of inliers; equal inlier counts are ordered by the number of ratio-test matches.</li>
+</ol>
+<h3>2.2 Learned pipeline</h3>
+<p>We remove the classifier of a ResNet-50 [6] trained on ImageNet and pool its last feature map (2,048 channels) into one vector, either by average pooling (GAP) or by generalized-mean pooling (GeM) [8]:</p>
+<p style="text-align:center"><i>f<sub>c</sub></i> = ( mean over positions of <i>x<sub>c</sub><sup>p</sup></i> )<sup>1/<i>p</i></sup>, with <i>p</i> = 3. &nbsp; <i>p</i> = 1 is average pooling, <i>p</i> → ∞ is max pooling.</p>
+<p>GeM lets strong local responses count more than the background. Vectors are scaled to unit length and compared by cosine similarity, so search is one matrix product. The network is used as published; we train nothing.</p>
+<h3>2.3 Hybrid</h3>
+<p>The CNN ranks the whole database. Only its ten best references are matched with SIFT + RANSAC. A reference with at least 12 inliers scores 1 + inliers and moves to the front; every other image keeps its cosine similarity (at most 1). Geometry can therefore overrule the network when there is real evidence, and otherwise stays silent.</p>
+<h3>2.4 Obstacles and how we solved them</h3>
+<ul>
+<li><b>Fake inliers.</b> Matching runs from reference to query, so many reference keypoints may pick the same query keypoint. A homography that squeezes the whole reference onto that point makes them all "inliers". Keeping one match per query keypoint raised SIFT's top-1 on the development set from {{v:e3|SIFT + RANSAC@unique@False|top1}}% to {{v:e3|SIFT + RANSAC@unique@True|top1}}%.</li>
+<li><b>RANSAC spent its time on wrong images.</b> Unrelated pairs have few true matches, so the classic loop runs to its limit of 2,000 iterations. OpenCV's USAC solver [16] abandons bad models early. In a small benchmark it reduced verification from about 26 ms to 0.2 ms per pair; over the whole development set the query time fell from {{v:e3|SIFT + RANSAC@solver@ransac|query_ms}} to {{v:e3|SIFT + RANSAC@solver@usac|query_ms}} ms with no significant change in accuracy ({{v:e3|SIFT + RANSAC@solver@ransac|top1}}% and {{v:e3|SIFT + RANSAC@solver@usac|top1}}% top-1).</li>
+<li><b>Slow exact matching.</b> We rewrote nearest-neighbour search as a matrix product, |r − q|² = |r|² + |q|² − 2 r·q, processed in blocks that fit the CPU cache. It returns exactly the same matches as OpenCV's brute force about five times faster (46 to 9 ms per pair of 1,600-keypoint images, one thread).</li>
+<li><b>A silent failure.</b> The checkpoint loader ignored mismatching layer names, which would have left the network with random weights and a believable-looking result. It now stops.</li>
+<li><b>A dataset that did not measure recognition.</b> Our first landmark set came from the GLDv2 index images. Looking at it, we saw altar pieces, floor plans and vestments filed under a church's name: no method could link them to the building. We replaced it by the cleaned training list before any experiment reported here.</li>
+</ul>
+<h3>2.5 What we used and what we wrote</h3>
+<table class="text"><thead><tr><th>Existing</th><th>Ours</th></tr></thead><tbody><tr><td>OpenCV (SIFT, ORB, RANSAC / USAC solvers); PyTorch and torchvision (ResNet-50 architecture); ImageNet weights from the timm project ("A1" recipe [15]); GLDv2 images and labels</td><td>Block matcher, one-to-one filter, scoring, GeM / GAP descriptors, hybrid re-ranking, metrics, evaluation harness, ROxford / RParis evaluation, dataset builders, controlled test set, figures, web demo</td></tr></tbody></table>
+<h2>3. Experiments and results</h2>
+<h3>3.1 Data</h3>
+<table class="text"><thead><tr><th>Set</th><th>Contents</th><th>Used for</th></tr></thead><tbody>
+<tr><td>Landmark test</td><td>50 landmarks from GLDv2 [13], 3 reference and 7 query photos each (350 queries), plus 150 queries of other places ("unknown")</td><td>E1, E5, E6</td></tr>
+<tr><td>Development</td><td>20 <i>other</i> landmarks (60 references, 140 known and 50 unknown queries)</td><td>E3: every parameter</td></tr>
+<tr><td>Large database</td><td>the 150 test references plus distractor photos, up to 5,000 images; 50 test queries</td><td>E4</td></tr>
+<tr><td>Controlled</td><td>60 photos, each rendered into 25 scenes with one simulated condition at a time (1,500 queries)</td><td>E2</td></tr></tbody></table>
+<p>Landmarks, references and queries were drawn at random with a fixed seed, and no image was removed by hand. Images were downscaled to at most 1,024 px. One property of the source matters for reading the results: the cleaned GLDv2 list was built by keeping images that agree with others of the same landmark under local-feature verification [14]. It therefore favours images that a SIFT-like method can link.</p>
+<p><b>Scope.</b> The results in this report do not cover the SMVS book covers [12], ROxford5k / RParis6k [10], own photos, DINOv2 [9] or a retrieval fine-tuned GeM network [8], all of which the proposal names. The repository has code for them (dataset builders, the official mAP protocol, the embedding classes). We report no numbers for them and draw no conclusions about book covers.</p>
+<h3>3.2 Metrics and baselines</h3>
+<p><b>Top-1</b>: share of known queries whose best label is right. <b>Recall@5</b>: right label among the best five. <b>MRR</b>: mean of 1 / rank. <b>AUROC</b>: probability that a known query gets a higher best score than an unknown one (0.5 = no idea). Time is per query on one CPU thread of a 2.1 GHz Xeon, without a GPU. Times in the E1 table were taken with four runs in parallel; the clean latency measurements are in E4. Baselines: random ranking; an 8×8×8 HSV colour histogram; and SIFT / ORB ratio-test match counts without RANSAC.</p>
+<h3>3.3 Parameters (E3)</h3>
+<p>All values were chosen on the development set, one parameter at a time, then checked in combination. The test set was not looked at for any choice. Chosen values: SIFT ratio 0.8, RANSAC threshold 12 px, 2,000 keypoints, images at 800 px; ORB ratio 0.8, threshold 4 px, 2,000 keypoints, 640 px; ResNet input 384 px (GAP) and 768 px (GeM); hybrid shortlist 10 with at least 12 inliers.</p>
+<figure><img src="../figures/e3_sweeps.png"><figcaption><b>Figure 2. Parameter sweeps on the development set</b> (140 known queries; differences of a few points are within noise). For the networks the input size matters most.</figcaption></figure>
+<ul>
+<li><b>Input size and pooling.</b> GeM improves steadily from 224 to 768 px, while average pooling stops improving at 384 px. Averaging dilutes a building that fills only part of a large image; the power mean keeps the strong responses.</li>
+<li><b>Keypoints.</b> SIFT gains with more keypoints (500 to 2,000), and pays with time roughly in proportion. ORB barely changes.</li>
+<li><b>RANSAC threshold.</b> A loose threshold of 12 px was best for SIFT. Buildings are not planes: with depth, a single homography fits only approximately, and a tight threshold rejects correct matches. The fundamental matrix, which models depth, scored about the same as the homography, probably because it accepts more wrong matches too.</li>
+<li><b>Verification helps.</b> For both features, RANSAC beats counting matches.</li>
+</ul>
+<h3>3.4 Main comparison (E1)</h3>
+<figure><img src="../figures/e1_main.png"><figcaption><b>Figure 3. Top-1 accuracy on the 350 known landmark queries</b> with 95% Wilson intervals. Grey bars are baselines.</figcaption></figure>
+{{table:main}}
+<p><b>The network wins clearly on landmarks.</b> ResNet-50 with GeM reaches {{v:Landmarks|ResNet-50 GeM|top1}}% top-1 against {{v:Landmarks|SIFT + RANSAC|top1}}% for SIFT + RANSAC, although the network was trained to classify ImageNet objects and never saw this task. GLDv2 queries often show the same place from a very different position, indoors versus outdoors, or only a detail; local descriptors need the same surface patch to be visible at a similar angle, while a global vector can still respond to style, material and layout. SIFT is nevertheless well above every baseline. ORB is only slightly better than a colour histogram: its short binary descriptor is less distinctive, although it needs less memory.</p>
+<p>All absolute numbers are modest. With three references per landmark, many queries show a part of the site that no reference shows.</p>
+<h3>3.5 Unknown-item rejection (E5)</h3>
+<figure style="width:78%;margin-left:auto;margin-right:auto"><img src="../figures/e5_rejection.png"><figcaption><b>Figure 4. Accepting known against unknown queries</b> while the score threshold varies.</figcaption></figure>
+<p>The hybrid separates known from unknown queries best (AUROC {{v:e5|Hybrid|auroc}}), then GeM ({{v:e5|ResNet-50 GeM|auroc}}), SIFT ({{v:e5|SIFT + RANSAC|auroc}}) and ORB ({{v:e5|ORB + RANSAC|auroc}}). None is good enough to be used unattended: at a 5% false-alarm rate the hybrid accepts only {{v:e5|Hybrid|accepted_known_at_5pct_false_alarms}}% of the known queries. The two scores fail differently. A high inlier count is very reliable but rare (the SIFT curve starts steeply), whereas the cosine similarity is graded but overlaps between known and unknown places.</p>
+<h3>3.6 Robustness by condition (E2)</h3>
+<p>Real datasets mix all difficulties at once. To isolate them we render a photo as a flat poster seen by a virtual camera over a cluttered background, and change one condition at a time. These are <b>real images under simulated conditions</b>: the test measures planar matching, as for a book cover or a painting, and not 3D viewpoint change.</p>
+<figure><img src="../figures/e2_robustness.png"><figcaption><b>Figure 5. Top-1 accuracy on the controlled set</b> (60 queries per point, 60 references). "none" is the poster seen frontally with no extra change; it already fills only part of a cluttered scene.</figcaption></figure>
+<ul>
+<li><b>Rotation.</b> SIFT and ORB stay at 100% at every angle, because each keypoint carries its own orientation. GeM falls from {{v:e2|ResNet-50 GeM@none@0}}% to {{v:e2|ResNet-50 GeM@rotation (deg)@90}}% at 90°: convolutions are not rotation invariant and ImageNet objects are mostly upright.</li>
+<li><b>Scale and clutter.</b> At quarter size SIFT still finds {{v:e2|SIFT + RANSAC@scale@0.25}}%, GeM only {{v:e2|ResNet-50 GeM@scale@0.25}}%: the global vector then describes mostly the background. ORB breaks below half size ({{v:e2|ORB + RANSAC@scale@0.35}}% at 0.35); its image pyramid covers a smaller range than SIFT's scale space. Clutter alone already costs GeM about a quarter of the frontal queries.</li>
+<li><b>Tilt.</b> Local features hold to 60° (SIFT {{v:e2|SIFT + RANSAC@tilt (deg)@60}}%) and fall sharply at 70°, where patches are too foreshortened to match.</li>
+<li><b>Darkness.</b> This is where the order reverses. With brightness at 12% and sensor noise, SIFT drops to {{v:e2|SIFT + RANSAC@brightness@0.12}}% while GeM keeps {{v:e2|ResNet-50 GeM@brightness@0.12}}%: keypoint detectors need local contrast above a fixed threshold, which noise swamps.</li>
+<li><b>Blur and occlusion.</b> SIFT degrades last. A visible 40% of the surface is enough for it (occlusion 60%: {{v:e2|SIFT + RANSAC@occlusion (%)@60}}%), since a few dozen correct keypoints determine a homography; the global vector mixes the occluder into the description ({{v:e2|ResNet-50 GeM@occlusion (%)@60}}%).</li>
+</ul>
+<p>The simulation is favourable to SIFT: the object is exactly planar, so one homography is the correct model, and the reference is the very image that was rendered.</p>
+<h3>3.7 Database size (E4)</h3>
+<figure><img src="../figures/e4_scaling.png"><figcaption><b>Figure 6. Cost and accuracy as distractors are added</b> (note the log scales). Times are means over 5 queries with nothing else running; accuracy uses 50 queries, so steps of a few points are noise. ORB accuracy was not measured at this scale.</figcaption></figure>
+<ul>
+<li><b>Time.</b> Classical search compares the query with every reference, so it grows linearly: from {{v:e4|SIFT + RANSAC@150|query_ms}} ms to {{v:e4|SIFT + RANSAC@5000|query_ms}} ms for SIFT. For the networks almost all the time is the forward pass ({{v:e4|ResNet-50 GeM@5000|query_ms}} ms for GeM at 768 px and 5,000 images), because search is one matrix product of a few milliseconds. The hybrid stays near the network's cost, since it always verifies ten images.</li>
+<li><b>ORB was slower than SIFT here</b>, which is a property of our matcher and not of ORB: we expand each 256-bit descriptor into 256 numbers for the matrix product, twice the length of SIFT's 128. A bit-counting Hamming matcher would change this comparison, so no conclusion about ORB's speed should be drawn.</li>
+<li><b>Memory.</b> A global vector takes 8 MB per 1,000 images. SIFT features take about 240 MB per 1,000 images.</li>
+<li><b>Accuracy.</b> GeM falls from {{v:e4|ResNet-50 GeM@150|top1}}% to {{v:e4|ResNet-50 GeM@5000|top1}}% as more look-alike places enter the database, while SIFT stays nearly level ({{v:e4|SIFT + RANSAC@150|top1}}% to {{v:e4|SIFT + RANSAC@5000|top1}}%): unrelated images rarely produce a geometrically consistent set of matches. At 5,000 images the two are no longer distinguishable with 50 queries. The hybrid loses its advantage when the right image drops out of the network's top ten.</li>
+</ul>
+<h3>3.8 Hybrid re-ranking (E6)</h3>
+<p>On the landmark test the hybrid reaches {{v:Landmarks|Hybrid|top1}}% top-1 against {{v:Landmarks|ResNet-50 GeM|top1}}% for GeM alone. The difference is within the confidence interval, so we do not claim an accuracy gain there; rejection improves a little more (AUROC {{v:e5|ResNet-50 GeM|auroc}} to {{v:e5|Hybrid|auroc}}). On the controlled set the hybrid is much better than GeM but worse than SIFT alone, because SIFT only sees the ten images the network proposes: when the right one is not among them, geometry cannot recover it. <b>The shortlist, not the verification, is the limit.</b> A stronger retrieval network or a longer shortlist would lift the hybrid, at proportional cost.</p>
+
+<h2>4. Qualitative results</h2>
+<figure><img src="../figures/gallery_gldv2_test.png"><figcaption><b>Figure 7. Random examples of each outcome</b> on the landmark test (SIFT + RANSAC against ResNet-50 GeM). ✓ / ✗ marks whether the best reference shows the right place.</figcaption></figure>
+<table><caption>How often each method is the only one that is right (350 known queries)</caption><thead><tr><th>Outcome</th><th>Queries</th><th>Share (%)</th></tr></thead><tbody>
+<tr><th>Both correct</th><td>{{v:complementarity_gldv2_test|Both correct|n}}</td><td>{{v:complementarity_gldv2_test|Both correct|share}}</td></tr>
+<tr><th>Only SIFT correct</th><td>{{v:complementarity_gldv2_test|Only SIFT|n}}</td><td>{{v:complementarity_gldv2_test|Only SIFT|share}}</td></tr>
+<tr><th>Only ResNet-50 GeM correct</th><td>{{v:complementarity_gldv2_test|Only ResNet|n}}</td><td>{{v:complementarity_gldv2_test|Only ResNet|share}}</td></tr>
+<tr><th>Both wrong</th><td>{{v:complementarity_gldv2_test|Both wrong|n}}</td><td>{{v:complementarity_gldv2_test|Both wrong|share}}</td></tr></tbody></table>
+<ul>
+<li><b>Only SIFT</b> tends to win when a distinctive structure survives a change that upsets the network, such as a photo stored sideways or a building that is a small dark silhouette.</li>
+<li><b>Only the network</b> wins when the two photos show different walls of the same site: there is no common patch to match, but the stone and the architecture look alike.</li>
+<li><b>Both fail</b> behind lattices and on details that no reference contains. Their scores are then close to those of correct answers, which is why rejection is hard.</li>
+<li><b>A trap for geometry:</b> RANSAC verifies that two photos share something rigid, not that the shared thing is the landmark. In one test pair from a concert, the matches lie on the performers and instruments in front of the church.</li>
+</ul>
+
+<h2>5. Conclusion and future work</h2>
+<p>No method wins everywhere. For flat objects under rotation, scale, blur or occlusion, <b>SIFT + RANSAC</b> is far more reliable, and it shows where the object is. For real landmarks photographed from very different positions, and in near darkness, <b>a global CNN descriptor</b> is better, its index is about 30 times smaller and its search time hardly grows with the database, although its accuracy falls faster than SIFT's as distractors are added. <b>Combining them</b> gives the best rejection and keeps the speed of the network's search, but cannot fix what the shortlist misses. For an application we would therefore retrieve with a network and verify geometrically, with a shortlist sized to the time budget.</p>
+<p><b>Limitations.</b> One landmark subset of 50 places; no book-cover dataset and no own photos; an ImageNet network instead of one trained for retrieval; a GLDv2 list that was filtered by local-feature agreement; CPU timings of unoptimized Python.</p>
+<p><b>Future work.</b> Evaluate on SMVS book covers, ROxford / RParis and own photos; compare networks built or fine-tuned for retrieval (GeM, DINOv2); aggregate local descriptors to make classical search sub-linear (bag of words, VLAD); and try learned local matchers, which can beat SIFT on hard views [11].</p>
+
+<h2>6. References</h2>
+<ol class="refs">
+<li>L. Zheng, Y. Yang, Q. Tian. SIFT Meets CNN: A Decade Survey of Instance Retrieval. TPAMI, 2018.</li>
+<li>Y. Jin et al. Image Matching across Wide Baselines: From Paper to Practice. IJCV, 2020.</li>
+<li>D. G. Lowe. Distinctive Image Features from Scale-Invariant Keypoints. IJCV, 2004.</li>
+<li>E. Rublee et al. ORB: An Efficient Alternative to SIFT or SURF. ICCV, 2011.</li>
+<li>M. A. Fischler, R. C. Bolles. Random Sample Consensus. Communications of the ACM, 1981.</li>
+<li>K. He et al. Deep Residual Learning for Image Recognition. CVPR, 2016.</li>
+<li>A. Babenko et al. Neural Codes for Image Retrieval. ECCV, 2014.</li>
+<li>F. Radenović, G. Tolias, O. Chum. Fine-tuning CNN Image Retrieval with No Human Annotation. TPAMI, 2018.</li>
+<li>M. Oquab et al. DINOv2: Learning Robust Visual Features without Supervision. TMLR, 2024.</li>
+<li>F. Radenović et al. Revisiting Oxford and Paris: Large-Scale Image Retrieval Benchmarking. CVPR, 2018.</li>
+<li>S. Gaisbauer et al. To Glue or Not to Glue? Classical vs Learned Image Matching for Mobile Mapping Cameras to Textured Semantic 3D Building Models. ISPRS Annals, 2025.</li>
+<li>V. Chandrasekhar et al. The Stanford Mobile Visual Search Data Set. MMSys, 2011.</li>
+<li>T. Weyand et al. Google Landmarks Dataset v2. CVPR, 2020.</li>
+<li>S. Yokoo et al. Two-stage Discriminative Re-ranking for Large-scale Landmark Retrieval. CVPR Workshops, 2020.</li>
+<li>R. Wightman, H. Touvron, H. Jégou. ResNet Strikes Back: An Improved Training Procedure in timm. 2021.</li>
+<li>D. Barath et al. MAGSAC++, a Fast, Reliable and Accurate Robust Estimator. CVPR, 2020; and M. Ivashechkin et al., USAC in OpenCV, 2021.</li>
+</ol>
+<p class="refs">Images: Google Landmarks Dataset v2 (CC BY); authors and licenses per image are listed in the <code>attribution.csv</code> files written by the dataset builder.</p>
+</body></html>

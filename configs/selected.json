@@ -1,0 +1,37 @@
+{
+  "sift": {
+    "ratio": 0.8,
+    "ransac-thresh": 12.0,
+    "nfeatures": 2000,
+    "max-side": 800,
+    "model": "homography",
+    "unique": true
+  },
+  "orb": {
+    "ratio": 0.8,
+    "ransac-thresh": 4.0,
+    "nfeatures": 2000,
+    "max-side": 640,
+    "model": "homography",
+    "unique": true
+  },
+  "resnet-gap": {
+    "image-size": 384
+  },
+  "resnet-gem": {
+    "image-size": 768
+  },
+  "hybrid": {
+    "ratio": 0.8,
+    "ransac-thresh": 12.0,
+    "nfeatures": 2000,
+    "max-side": 800,
+    "model": "homography",
+    "unique": true,
+    "embedder": "resnet-gem",
+    "weights": "weights/resnet50_a1_0.pth",
+    "image-size": 768,
+    "shortlist": 10,
+    "min-inliers": 12
+  }
+}

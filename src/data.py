@@ -93,9 +93,12 @@ def load_image(path, max_side=None, bbox=None) -> np.ndarray:
     if bbox is not None:
         x1, y1, x2, y2 = bbox
         img = img[max(0, y1):y2, max(0, x1):x2]
-    if max_side:
-        h, w = img.shape[:2]
+    return downscale(img, max_side)
+
+
+def downscale(img, max_side=None) -> np.ndarray:
+    h, w = img.shape[:2]
+    if max_side and max_side < max(h, w):
         s = max_side / max(h, w)
-        if s < 1.0:
-            img = cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+        img = cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
     return img

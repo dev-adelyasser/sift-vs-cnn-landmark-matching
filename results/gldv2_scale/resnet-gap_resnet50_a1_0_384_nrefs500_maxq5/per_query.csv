@@ -1,0 +1,6 @@
+path,label,pred,top_score,rank,known
+../gldv2_test/queries/105496/074a0f54392fb4fe.jpg,105496,distractor::077192ccaaccb05e,0.7210385,15.0,True
+../gldv2_test/queries/143710/06663515df3b74c5.jpg,143710,143710,0.7662594,1.0,True
+../gldv2_test/queries/145768/030269a17fe2d33c.jpg,145768,distractor::055a30560d75e75c,0.75866634,13.0,True
+../gldv2_test/queries/21703/022292c90fa77322.jpg,21703,distractor::04b2287c97a0abec,0.7111349,4.0,True
+../gldv2_test/queries/5401/0041a394a80a0233.jpg,5401,distractor::01755e292c336b08,0.73741823,3.0,True

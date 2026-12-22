@@ -6,11 +6,17 @@ __pycache__/
 
 # caches, results and demo output
 .cache/
-results/
 demo_out/
+# score matrices are large and rebuilt by src.run_eval; metrics and per-query tables are committed
+results/**/scores.npy
+weights/*
+!weights/README.md
 
 # public datasets are too big for git: download them, keep only this README
 # (and the own-photo folder, which you may commit after downscaling the images)
 data/*
 !data/README.md
 !data/own_landmarks/
+
+# small demo database, committed on purpose
+!demo_data/
