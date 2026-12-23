@@ -13,23 +13,24 @@ table{font-size:19pt}caption{font-size:19pt}ul{padding-left:30pt}
 </style></head><body><div class="p">
 <header><h1>SIFT vs. CNN: when does geometry beat learning?</h1>
 <p class="by">Landmark and object recognition from one phone photo · CSE 429, Fall 2026 · Adel Yasser (120230219) · [other team members]</p></header>
-<figure><img src="../figures/teaser_gldv2_test.png"></figure>
+<figure style="width:80%;margin:0 auto 6mm"><img src="../figures/teaser_gldv2_test.png"></figure>
 <div class="cols">
 <div>
 <section><h2>Problem</h2><p>One query photo, a database with a few labelled photos per place. Return the right label, or "unknown". Which works better: matching keypoints and checking geometry, or comparing one learned vector per image?</p></section>
 <section><h2>Approach</h2><ul>
 <li><b>Classical:</b> SIFT / ORB → ratio test → one match per query keypoint → RANSAC (USAC). Score = inliers.</li>
-<li><b>Learned:</b> ImageNet ResNet-50 → average or GeM pooling → unit vector → cosine similarity.</li>
-<li><b>Hybrid:</b> CNN top-10, re-ranked by SIFT + RANSAC.</li>
-<li>Every parameter was chosen on 20 landmarks that are not in the test set.</li></ul></section>
-<section><h2>Real landmarks (350 queries)</h2><figure><img src="../figures/e1_main.png"></figure></section>
+<li><b>Learned:</b> ResNet-50 (ImageNet or fine-tuned for retrieval) and DINOv2 → unit vector → cosine similarity.</li>
+<li><b>Hybrid:</b> DINOv2 top-10, re-ranked by SIFT + RANSAC.</li>
+<li>Every parameter was chosen on 20 landmarks that are not in the test set.</li>
+<li>DINOv2's training data was gathered with Google Landmarks among its sources, so its landmark score may be optimistic.</li></ul></section>
+<section><h2>Real landmarks (350 queries)</h2><figure style="width:92%;margin:3mm auto"><img src="../figures/e1_main.png"></figure><p>Public benchmarks, Medium mAP (ROxford / RParis): DINOv2 {{v:roxpar|DINOv2|roxf_M}} / {{v:roxpar|DINOv2|rpar_M}}, fine-tuned GeM {{v:roxpar|GeM fine-tuned|roxf_M}} / {{v:roxpar|GeM fine-tuned|rpar_M}}, SIFT {{v:roxpar|SIFT + RANSAC|roxf_M}} / {{v:roxpar|SIFT + RANSAC|rpar_M}}, ImageNet GeM {{v:roxpar|ResNet-50 GeM|roxf_M}} / {{v:roxpar|ResNet-50 GeM|rpar_M}}.</p></section>
 <section><h2>Saying "unknown"</h2><figure style="width:88%"><img src="../figures/e5_rejection.png"></figure></section>
 </div>
 <div>
 <section><h2>One condition at a time</h2><p>Real photos rendered as flat posters seen by a virtual camera (simulated conditions, 60 queries per point).</p>
 <figure><img src="../figures/e2_robustness.png"></figure></section>
 <section><h2>Cost as the database grows</h2><figure><img src="../figures/e4_scaling.png"></figure></section>
-<section><h2>Success and failure</h2><figure><img src="../figures/gallery_gldv2_test.png"></figure></section>
-<section class="take"><b>Take-away.</b> Flat textured objects: SIFT + RANSAC. 3D landmarks and large databases: retrieve with a CNN. Best of both: verify the CNN's top results geometrically, and give it a long enough shortlist.</section>
-<p style="font-size:16pt;color:#666">Lowe, IJCV 2004 · Fischler &amp; Bolles, CACM 1981 · He et al., CVPR 2016 · Radenović et al., TPAMI 2018 · Weyand et al., CVPR 2020. Images: GLDv2, CC BY.</p>
+<section><h2>Success and failure</h2><figure style="width:92%;margin:3mm auto"><img src="../figures/gallery_gldv2_test.png"></figure></section>
+<section class="take"><b>Take-away.</b> Flat textured objects: SIFT + RANSAC. 3D landmarks, darkness and large databases: retrieve with a network (DINOv2 was best). Best of both: verify the top results geometrically, with a long enough shortlist.</section>
+<p style="font-size:16pt;color:#666">Lowe, IJCV 2004 · Fischler &amp; Bolles, CACM 1981 · He et al., CVPR 2016 · Radenović et al., TPAMI 2018 · Oquab et al., TMLR 2024 · Weyand et al., CVPR 2020. Images: GLDv2, CC BY.</p>
 </div></div></div></body></html>

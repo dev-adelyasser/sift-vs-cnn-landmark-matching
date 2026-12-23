@@ -21,6 +21,12 @@
   "resnet-gem": {
     "image-size": 768
   },
+  "gem-finetuned": {
+    "image-size": 768
+  },
+  "dinov2": {
+    "image-size": 512
+  },
   "hybrid": {
     "ratio": 0.8,
     "ransac-thresh": 12.0,
@@ -28,9 +34,9 @@
     "max-side": 800,
     "model": "homography",
     "unique": true,
-    "embedder": "resnet-gem",
-    "weights": "weights/resnet50_a1_0.pth",
-    "image-size": 768,
+    "embedder": "dinov2",
+    "dinov2-name": "dinov2_vits14",
+    "image-size": 512,
     "shortlist": 10,
     "min-inliers": 12
   }

@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>One-page summary: SIFT vs. CNN matching</title><link rel="stylesheet" href="style.css">
-<style>h1{font-size:19pt}h2{font-size:12.5pt;margin:13pt 0 4pt}ul{margin-bottom:5pt}p{margin-bottom:5pt}table{margin:4pt 0 8pt}</style></head><body>
+<style>html{font-size:9.6pt;line-height:1.45}h1{font-size:18pt}h2{font-size:12pt;margin:10pt 0 4pt}ul{margin-bottom:4pt}li{margin-bottom:2pt}p{margin-bottom:4pt}table{margin:4pt 0 6pt}.by{margin-bottom:8pt}</style></head><body>
 <h1>SIFT vs. CNN: landmark and book-cover matching</h1>
 <p class="by">One-page summary · CSE 429 final project, Fall 2026 · Instructor: Dr. Ahmed Gomaa<br>Adel Yasser (120230219) · [add the other team members]</p>
 
@@ -10,7 +10,7 @@
 <h2>Approach</h2>
 <ul>
 <li><b>Classical:</b> SIFT or ORB keypoints → Lowe ratio test → one-to-one filter → RANSAC (homography; fundamental matrix also tested). Score: number of inliers.</li>
-<li><b>Learned:</b> ResNet-50 pretrained on ImageNet, average (GAP) or generalized-mean (GeM) pooling, cosine similarity.</li>
+<li><b>Learned:</b> one vector per image, compared by cosine similarity: ImageNet ResNet-50 with average (GAP) or generalized-mean (GeM) pooling, a ResNet-50 fine-tuned for retrieval, and DINOv2.</li>
 <li><b>Hybrid:</b> the network's ten best references are re-ranked by SIFT + RANSAC.</li>
 <li><b>Code:</b> OpenCV, PyTorch and public weights are used as they are. We wrote the matching and verification pipeline, indexing, evaluation harness, dataset builders and web demo.</li>
 </ul>
@@ -20,10 +20,11 @@
 <tr><td>Landmark test</td><td>50 landmarks of Google Landmarks v2, 3 references each; 350 known and 150 unknown queries</td><td>E1, E5, E6</td></tr>
 <tr><td>Development</td><td>20 other landmarks</td><td>E3, all parameter choices</td></tr>
 <tr><td>Controlled</td><td>60 photos rendered with one condition changed at a time (1,500 queries)</td><td>E2</td></tr>
-<tr><td>Large database</td><td>150 up to 5,000 images, 50 queries</td><td>E4</td></tr></tbody></table>
+<tr><td>Large database</td><td>150 up to 5,000 images, 50 queries</td><td>E4</td></tr>
+<tr><td>ROxford5k, RParis6k</td><td>public benchmarks, 70 queries each, official Easy / Medium / Hard protocols (mAP)</td><td>E1</td></tr></tbody></table>
 <p><b>Experiments:</b> E1 main comparison (top-1, recall@5, MRR) · E2 robustness (tilt, scale, rotation, darkness, blur, occlusion) · E3 parameter sweeps (keypoints, thresholds, image size, pooling) · E4 time and memory against database size · E5 rejecting unknown items (AUROC) · E6 hybrid re-ranking · success and failure galleries.</p>
 <p><b>Fair comparison:</b> the same images and splits for every method; parameters fixed on development data, never on test queries; baselines are random ranking, a colour histogram and match counting without RANSAC.</p>
 <p><b>Expectations:</b> SIFT + RANSAC strong on flat textured objects and at modest viewpoint change; CNN descriptors better on landmarks under large viewpoint or lighting change and far cheaper per query; the hybrid better than both.</p>
 <p><b>Success means:</b> both pipelines well above the baselines, a working live demo, and per-condition evidence for when to use which.</p>
-<p><b>Scope:</b> the SMVS book covers, ROxford / RParis, own photos, DINOv2 and fine-tuned GeM named in the proposal are not part of these results.</p>
+<p><b>Scope:</b> the SMVS book covers and own photos named in the proposal are not part of these results.</p>
 </body></html>

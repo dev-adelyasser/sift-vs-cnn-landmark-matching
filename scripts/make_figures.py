@@ -286,6 +286,23 @@ def fig_scaling(res, data, out, tables):
     save(fig, out, "e4_scaling")
 
 
+# ------------------------------------------------------------------ E1 on ROxford / RParis
+def revisitop_table(res, tables):
+    """mAP of every run that src.revisitop has scored (map.json), Easy / Medium / Hard."""
+    rows = {}
+    for folder, short in (("roxford5k", "roxf"), ("rparis6k", "rpar")):
+        for m in load_runs(res / folder):
+            f = m["dir"] / "map.json"
+            if f.exists() and m["args"]["model"] != "none":
+                v = json.loads(f.read_text())
+                rows.setdefault(m["name"], {"method": m["name"]}).update({f"{short}_{p}": v[f"mAP_{p}"] for p in "EMH"})
+    if not rows:
+        return print("skipped: ROxford / RParis (no map.json)")
+    order = list(STYLE)
+    pd.DataFrame(sorted(rows.values(), key=lambda r: order.index(r["method"]))).to_csv(tables / "revisitop.csv", index=False)
+    print("wrote", tables / "revisitop.csv")
+
+
 # ------------------------------------------------------------------ galleries
 def tile(path, w=300, h=225):
     img = load_image(path, 700)
@@ -407,6 +424,7 @@ def main():
     fig_real_tags(res, out, tables)
     fig_sweeps(res, a.dev, out, tables)
     fig_scaling(res, data, out, tables)
+    revisitop_table(res, tables)
     for k in ("smvs_books", "gldv2_test", "own_landmarks"):
         if (data / k / "queries.csv").exists():
             fig_teaser(res, data, k, out, rng, a.teaser_query if k == "gldv2_test" else None)

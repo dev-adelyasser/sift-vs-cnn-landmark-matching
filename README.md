@@ -65,9 +65,11 @@ Run everything from the repository root (Python 3.10+). Download the ImageNet we
 ```bash
 python scripts/prepare_gldv2.py --work data/gldv2_raw --out data --shards 16   # ~17 GB download
 python scripts/make_controlled.py --source data/gldv2_scale --out data/controlled
+export USE_DINOV2=1                                     # include DINOv2; Windows: set USE_DINOV2=1
 python scripts/run_experiments.py e3 select hybrid     # parameters, development set only
 python scripts/run_experiments.py e1 e2                # main comparison and robustness (--force to repeat)
 python scripts/run_experiments.py e4                   # scaling (close other programs: it measures time)
+python scripts/run_revisitop.py                         # ROxford / RParis, see data/README.md
 python scripts/make_figures.py
 python report/build_report.py                          # needs Chrome or Chromium
 python report/build_slides.py --video                  # video needs LibreOffice, poppler and ffmpeg
@@ -77,7 +79,7 @@ The full batch took a few hours on 4 CPU cores without a GPU.
 
 ## Demo
 
-The quickest way is `python run_demo.py` (SIFT only, no download) or `python run_demo.py --cnn` (SIFT, CNN and hybrid side by side). Both use the 150-image database and sample photos in [`demo_data/`](demo_data/README.md); [`docs/DEMO.md`](docs/DEMO.md) is a short script for presenting it. The same by hand:
+The quickest way is `python run_demo.py` (SIFT only, no download) or `python run_demo.py --cnn` (SIFT, DINOv2 and hybrid side by side). Both use the 150-image database and sample photos in [`demo_data/`](demo_data/README.md); [`docs/DEMO.md`](docs/DEMO.md) is a short script for presenting it. The same by hand:
 
 ```bash
 python -m src.webapp --dataset demo_data --max-side 800 --unique --ransac-thresh 12
@@ -87,8 +89,8 @@ python -m src.webapp --dataset demo_data --max-side 800 --unique --ransac-thresh
 With the full test set and the network:
 
 ```bash
-python -m src.webapp --dataset data/gldv2_test --embedder resnet-gem --weights weights/resnet50_a1_0.pth \
-    --image-size 768 --max-side 800 --unique --ransac-thresh 12 --shortlist 10 --min-inliers 12 --min-cosine 0.76
+python -m src.webapp --dataset data/gldv2_test --embedder dinov2 --dinov2-name dinov2_vits14 \
+    --image-size 512 --max-side 800 --unique --ransac-thresh 12 --shortlist 10 --min-inliers 12 --min-cosine 0.57
 # open http://127.0.0.1:5000 ; drop --embedder ... for the SIFT-only demo (no torch needed)
 
 python -m src.demo --dataset data/gldv2_test --query some_photo.jpg      # command line, writes demo_out/
@@ -133,24 +135,38 @@ Landmark test (GLDv2 subset, 350 known and 150 unknown queries), one CPU thread:
 | ORB + RANSAC | 14.9 | 24.0 | 0.57 | 3,407 | 76.8 |
 | ResNet-50 GAP | 39.7 | 66.6 | 0.64 | 224 | 8.2 |
 | ResNet-50 GeM | 46.6 | 74.3 | 0.71 | 886 | 8.2 |
-| Hybrid | 47.7 | 74.3 | 0.73 | 1,251 | 253.8 |
-| SIFT matches, no RANSAC | 16.6 | 28.6 | 0.60 |  |  |
-| ORB matches, no RANSAC | 12.9 | 24.6 | 0.54 |  |  |
+| GeM fine-tuned | 60.3 | 80.0 | 0.72 | 823 | 8.2 |
+| DINOv2 | 70.6 | 89.4 | 0.90 | 687 | 1.5 |
+| Hybrid | 71.1 | 89.4 | 0.91 | 820 | 247.1 |
+| SIFT matches, no RANSAC | 16.6 | 28.6 | 0.60 | |  |
+| ORB matches, no RANSAC | 12.9 | 24.6 | 0.54 | |  |
 | HSV histogram | 13.1 | 33.7 | 0.61 | 5 | 2.0 |
-| Random | 2.3 | 7.7 | 0.52 |  |  |
+| Random | 2.3 | 7.7 | 0.52 | |  |
 
-\* measured with four runs in parallel; clean latency against database size is experiment E4 in the report.
+\* measured with several runs in parallel; clean latency against database size is experiment E4 in the report.
 
-On the controlled set (flat posters, simulated rotation, tilt, scale, darkness, blur, occlusion) SIFT + RANSAC is far more robust than the ImageNet network, except in near darkness. Charts and analysis: [`report/report.pdf`](report/report.pdf); raw tables: [`results/tables/`](results/tables).
+DINOv2's training data was gathered with Google Landmarks among its sources, so its scores on this set may be optimistic (report, Section 2.2).
+
+On the controlled set (flat posters, simulated rotation, tilt, scale, darkness, blur, occlusion; 1,500 queries) SIFT + RANSAC is right 83.5% of the time, the hybrid 80.3%, DINOv2 62.1% and ImageNet GeM 38.0%; the order reverses in near darkness. Charts and analysis: [`report/report.pdf`](report/report.pdf); raw tables: [`results/tables/`](results/tables).
+
+mAP (%) on the Revisited Oxford and Paris benchmarks (official protocols, 70 queries each; Easy / Medium / Hard):
+
+| Method | ROxford E | ROxford M | ROxford H | RParis E | RParis M | RParis H |
+| --- | --- | --- | --- | --- | --- | --- |
+| SIFT + RANSAC | 54.8 | 45.2 | 28.0 | 61.6 | 41.1 | 16.5 |
+| ResNet-50 GAP | 25.1 | 19.0 | 5.0 | 62.8 | 50.3 | 28.4 |
+| ResNet-50 GeM | 35.5 | 26.4 | 8.8 | 60.3 | 49.1 | 28.4 |
+| GeM fine-tuned | 72.2 | 55.0 | 31.2 | 87.6 | 71.4 | 49.2 |
+| DINOv2 | 72.8 | 60.3 | 40.1 | 92.1 | 83.4 | 66.8 |
+| Hybrid | 73.3 | 61.0 | 41.6 | 92.2 | 83.4 | 66.8 |
+| HSV histogram | 2.3 | 2.8 | 1.0 | 8.7 | 8.0 | 3.4 |
+| Random | 0.9 | 1.6 | 0.8 | 1.7 | 4.0 | 2.5 |
 
 ## Scope
 
-The results do not cover SMVS book covers, ROxford / RParis, own photos, DINOv2 or a fine-tuned GeM network. The repository contains code for them, and no numbers are reported:
+The results do not cover two things the proposal names, and no numbers are reported for them:
 
 - SMVS book covers and CD / DVD distractors: `scripts/prepare_smvs.py` (file naming unverified).
-- ROxford5k / RParis6k: `scripts/prepare_revisitop.py`, `src/revisitop.py` (mAP protocol tested on toy rankings; unverified on the real benchmark).
-- DINOv2: `--method dinov2`, or `USE_DINOV2=1 python scripts/run_experiments.py e3 select hybrid e1 e2` (results unverified).
-- Fine-tuned GeM: `--weights <checkpoint>`, see [`weights/README.md`](weights/README.md) (results unverified).
 - Own landmark photos: [`data/own_landmarks/`](data/own_landmarks/README.md).
 
 ## Team

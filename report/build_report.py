@@ -45,6 +45,18 @@ def table_main():
     return "".join(out)
 
 
+def table_revisitop():
+    d = pd.read_csv(TABLES / "revisitop.csv")
+    cols = ["roxf_E", "roxf_M", "roxf_H", "rpar_E", "rpar_M", "rpar_H"]
+    best = d[cols].max()
+    rows = "".join(f"<tr><th>{r['method']}</th>" + "".join(
+        "<td>n/a</td>" if pd.isna(r[c]) else f"<td>{'<b>' if r[c] == best[c] else ''}{100 * r[c]:.1f}{'</b>' if r[c] == best[c] else ''}</td>"
+        for c in cols) + "</tr>" for _, r in d.iterrows())
+    head = "".join(f"<th>{s} {p}</th>" for s in ("ROxford", "RParis") for p in ("Easy", "Medium", "Hard"))
+    return ("<table><caption>mAP (%) on the Revisited benchmarks, 70 queries each</caption><thead><tr><th>Method</th>"
+            f"{head}</tr></thead><tbody>{rows}</tbody></table>")
+
+
 def table_generic(name):
     d = pd.read_csv(TABLES / f"{name}.csv")
     head = "".join(f"<th>{c}</th>" for c in d.columns)
@@ -55,6 +67,9 @@ def table_generic(name):
 
 def value(spec):
     dataset, method, col = (spec.split("|") + ["top1"])[:3]
+    if dataset == "roxpar":                              # {{v:roxpar|method|roxf_M}}
+        d = pd.read_csv(TABLES / "revisitop.csv")
+        return f"{100 * d[d['method'] == method][col].iloc[0]:.1f}"
     if dataset == "e5":
         d = pd.read_csv(TABLES / "e5_rejection.csv")
         return number(col, d[(d["dataset"] == "Landmarks (GLDv2 subset)") & (d["method"] == method)][col].iloc[0])
@@ -80,7 +95,7 @@ def value(spec):
 
 
 def fill(html):
-    html = re.sub(r"\{\{table:(\w+)\}\}", lambda m: table_main() if m[1] == "main" else table_generic(m[1]), html)
+    html = re.sub(r"\{\{table:(\w+)\}\}", lambda m: table_main() if m[1] == "main" else table_revisitop() if m[1] == "revisitop" else table_generic(m[1]), html)
     return re.sub(r"\{\{v:([^}]+)\}\}", lambda m: value(m[1]), html)
 
 
